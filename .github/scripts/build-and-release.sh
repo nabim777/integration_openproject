@@ -23,23 +23,20 @@ log_success() {
 }
 
 # env required
-# NEXCLOUD_PATH=/home/nabin/www/stable29  # path to nextcloud
 # $TAG=2.11.3 # tag that we want to publish
 # WORKING_DIRECTORY=/home/nabin/www/fork-integrationOpenproject # current working directory simply done by pwd command
 
-if [[ -z "$TAG" ]] || [[ -z "$NEXCLOUD_PATH" ]] || [[ -z "$WORKING_DIRECTORY" ]]; then
-  log_error "Environment variables TAG, NEXCLOUD_PATH, or WORKING_DIRECTORY are missing."
+if [[ -z "$TAG" ]] || [[ -z "$WORKING_DIRECTORY" ]]; then
+  log_error "Environment variables TAG or WORKING_DIRECTORY are missing."
   exit 1
 fi
 
 if [[ ! -d "$WORKING_DIRECTORY/integration_openproject" ]]; then
-  log_error "integration_openproject directory does not exist."
+  log_error "Integration_openproject directory does not exist on path $WORKING_DIRECTORY."
   exit 1
 fi
 
-# build the apps
 cd $WORKING_DIRECTORY
-make -C integration_openproject
 
 mkdir -p publish
 
@@ -107,7 +104,7 @@ if [[ ! -s app.key || ! -s app.crt ]]; then
 fi
 
 log_info "Adding the generated certificate to nextcloud's root.crt..."
-nextcloud_root_crt="${NEXCLOUD_PATH}/resources/codesigning/root.crt"
+nextcloud_root_crt="${NEXTCLOUD_PATH}/resources/codesigning/root.crt"
 if [[ -f ${nextcloud_root_crt} ]]; then
   echo "" >> ${nextcloud_root_crt}
   cat app.crt >> ${nextcloud_root_crt}
@@ -123,15 +120,10 @@ sudo chown -R $USER: $APP_ID
 # Sign the app
 # need full path for signing
 log_info "Signing the app using occ integrity:sign-app command..."
-php ${NEXCLOUD_PATH}/occ integrity:sign-app \
+php ${NEXTCLOUD_PATH}/occ integrity:sign-app \
   --privateKey=${WORKING_DIRECTORY}/publish/app.key \
   --certificate=${WORKING_DIRECTORY}/publish/app.crt \
   --path=${WORKING_DIRECTORY}/publish/$APP_ID || { log_error "Failed to sign app."; exit 1; }
-
-# php /home/runner/html/nextcloud/occ integrity:sign-app \
-#   --privateKey=/home/runner/work/integration_openproject/integration_openproject/publish/app.key \
-#   --certificate=/home/runner/work/integration_openproject/integration_openproject/publish/app.crt \
-#   --path=/home/runner/work/integration_openproject/integration_openproject/publish/integration_openproject
 
 # Archive the app
 tar -czf $APP_ID-$TAG.tar.gz $APP_ID
@@ -152,12 +144,12 @@ fi
 
 log_success "App build and release process has been completed successfully."
 
-## copy archieve in nextcloud directory to download
-cp $APP_ID-$TAG.tar.gz ${NEXCLOUD_PATH}/$APP_ID-$TAG.tar.gz
-if [[ -f ${NEXCLOUD_PATH}/$APP_ID-$TAG.tar.gz ]]; then
+## copy archieve in WEB_ROOT directory to create download link http://localhost/$APP_ID-$TAG.tar.gz
+cp $APP_ID-$TAG.tar.gz ${WEB_ROOT}/$APP_ID-$TAG.tar.gz
+if [[ -f ${WEB_ROOT}/$APP_ID-$TAG.tar.gz ]]; then
   log_success "App archive has been copied successfully."
 else
-  log_error "Failed to copy app archive to ${NEXCLOUD_PATH}."
+  log_error "Failed to copy app archive to ${WEB_ROOT}."
   exit 1
 fi
 
@@ -194,11 +186,12 @@ cat > apps.json <<EOF
 ]
 EOF
 
-cp apps.json ${NEXCLOUD_PATH}
+# copy apps.json to web root to create link http://localhost/apps.json needed for custom app store
+cp apps.json ${WEB_ROOT}
 
-if [[ -f ${NEXCLOUD_PATH}/apps.json ]]; then
+if [[ -f ${WEB_ROOT}/apps.json ]]; then
   log_success "apps.json file has been copied successfully."
 else
-  log_error "Failed to copy apps.json to ${NEXCLOUD_PATH}."
+  log_error "Failed to copy apps.json to ${WEB_ROOT}."
   exit 1
 fi

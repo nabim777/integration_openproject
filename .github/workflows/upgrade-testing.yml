@@ -33,6 +33,9 @@ jobs:
     strategy:
       matrix: ${{ fromJson(needs.create-matrix.outputs.matrix) }}
     runs-on: ubuntu-latest
+    env: 
+      WEB_ROOT: /home/runner/html
+      NEXTCLOUD_PATH: /home/runner/html/nextcloud
     services:
       database-mysql:
         image: ghcr.io/nextcloud/continuous-integration-mariadb-10.5:latest
@@ -76,9 +79,10 @@ jobs:
         run: |
           export DEBIAN_FRONTEND=noninteractive
           echo "###### installing nextcloud"
-          mkdir ~/html
-          git clone https://github.com/nextcloud/server.git --recursive --depth 1 -b ${{ matrix.nextcloudVersion }} ~/html/nextcloud
-          cd ~/html/nextcloud
+          mkdir -p $WEB_ROOT
+          cd $WEB_ROOT
+          git clone https://github.com/nextcloud/server.git --recursive --depth 1 -b ${{ matrix.nextcloudVersion }} nextcloud
+          cd $NEXTCLOUD_PATH
           git submodule update --init
           mkdir -p data
           php occ maintenance:install \
@@ -90,12 +94,12 @@ jobs:
             --admin-user admin \
             --admin-pass admin
           php occ maintenance:mode --off
-          sudo php -S localhost:80 -t ~/html/nextcloud &
+          sudo php -S localhost:80 -t $WEB_ROOT &
 
       - name: Wait for Nextcloud server to be ready
         run: |
           if ! timeout 5m bash -c '
-            until curl -s -f http://localhost/status.php | grep '"'"'"installed":true'"'"'; do
+            until curl -s -f http://localhost/nextcloud/status.php | grep '"'"'"installed":true'"'"'; do
               echo "[INFO] Waiting for server to be ready..."
               sleep 10
             done
@@ -106,23 +110,22 @@ jobs:
 
       - name: Enable other apps from official app store
         run: |
-          cp -R activity ~/html/nextcloud/apps
-          cd ~/html/nextcloud
+          cp -R activity $NEXTCLOUD_PATH/apps
+          cd $NEXTCLOUD_PATH
           php occ app:enable oidc user_oidc groupfolders activity integration_openproject
 
       - name: Build integration_openproject app for upgrade testing
         env:
           APP_ID: integration_openproject
-          NEXCLOUD_PATH: /home/runner/html/nextcloud
           WORKING_DIRECTORY: ${{ github.workspace }}
         run: |
-          cd integration_openproject
-          bash .github/scripts/build-and-release.sh
+          make -C integration_openproject
+          bash integration_openproject/.github/scripts/build-and-release.sh
 
       - name: Update integration_openproject app
         run: |
           # latest data didn't get fetched properly, so we need to clear the appstore cache
-          echo "" > ~/html/nextcloud/data/appdata_*/appstore/apps.json
+          echo "" > $NEXTCLOUD_PATH/data/appdata_*/appstore/apps.json
           cd ~/html/nextcloud
           php occ config:system:set ratelimit.protection.enabled --value false --type bool
           php occ config:system:set appstoreurl --value "http://localhost"
@@ -137,7 +140,7 @@ jobs:
 
       - name: API Tests
         env:
-          NEXTCLOUD_BASE_URL: http://localhost
+          NEXTCLOUD_BASE_URL: http://localhost/nextcloud
         run: |
           cd integration_openproject
           # Run API tests
