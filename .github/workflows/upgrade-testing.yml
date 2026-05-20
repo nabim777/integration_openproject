@@ -1,0 +1,200 @@
+# SPDX-FileCopyrightText: 2026 Jankari Tech Pvt. Ltd.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Upgrade Testing
+
+on: [pull_request]
+
+jobs:
+  create-matrix:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Create matrix
+        id: create-matrix
+        env:
+          NEXTCLOUD_VERSIONS: "33"
+          PHP_VERSIONS: "8.3"
+        run: |
+          MATRIX=$(./.github/scripts/generate-matrix.sh)
+          echo "matrix={\"include\": [$MATRIX]}" >> $GITHUB_OUTPUT
+    outputs:
+      matrix: ${{ steps.create-matrix.outputs.matrix }}
+
+  upgrade-test:
+    name: Upgrade Testing
+    needs: create-matrix
+    strategy:
+      matrix: ${{ fromJson(needs.create-matrix.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    services:
+      database-mysql:
+        image: ghcr.io/nextcloud/continuous-integration-mariadb-10.5:latest
+        env:
+          MYSQL_ROOT_PASSWORD: 'nextcloud'
+          MYSQL_PASSWORD: 'nextcloud'
+          MYSQL_USER: 'nextcloud'
+          MYSQL_DATABASE: 'nextcloud'
+        ports:
+          - 3306:3306
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          path: integration_openproject
+
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: nextcloud/activity
+          ref: ${{ matrix.nextcloudVersion }}
+          path: activity
+          
+      - name: Setup NodeJS
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 20
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc
+        with:
+          php-version: ${{ format('{0}.{1}', matrix.phpVersionMajor,matrix.phpVersionMinor) }}
+          extensions: mbstring, intl, mysql, gd
+          ini-values: post_max_size=256M, max_execution_time=180
+
+      - name: Build nextcloud project
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          echo "###### installing nextcloud"
+          mkdir ~/html
+          git clone https://github.com/nextcloud/server.git --recursive --depth 1 -b ${{ matrix.nextcloudVersion }} ~/html/nextcloud
+          cd ~/html/nextcloud
+          git submodule update --init
+          mkdir -p data
+          php occ maintenance:install \
+            --database mysql \
+            --database-name nextcloud \
+            --database-host 127.0.0.1 \
+            --database-user nextcloud \
+            --database-pass nextcloud \
+            --admin-user admin \
+            --admin-pass admin
+          php occ maintenance:mode --off
+          sudo php -S localhost:80 -t ~/html/nextcloud &
+
+      - name: Wait for Nextcloud server to be ready
+        run: |
+          if ! timeout 5m bash -c '
+            until curl -s -f http://localhost/status.php | grep '"'"'"installed":true'"'"'; do
+              echo "[INFO] Waiting for server to be ready..."
+              sleep 10
+            done
+          '; then
+            echo "[ERROR] Server not ready within 5 minutes."
+            exit 1
+          fi
+
+      - name: Enable other apps from official app store
+        run: |
+          cd ~/html/nextcloud
+          php occ app:enable oidc user_oidc groupfolders integration_openproject
+
+      # activity app cannot be installed using occ command
+      - name:  Enable other apps
+        run: |
+          cp -R activity ~/html/nextcloud/apps
+          cd ~/html/nextcloud
+          php occ app:enable activity
+
+      - name: Build upgradable integration_openproject app
+        env:
+          APP_ID: integration_openproject
+          NEXCLOUD_PATH: /home/runner/html/nextcloud
+          WORKING_DIRECTORY: ${{ github.workspace }}
+        run: |
+          cd integration_openproject
+          source .github/scripts/build-upgradable-app.sh
+
+      - name: Create artifacts
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration_openproject-4.0.0
+          path: ${{ github.workspace }}/publish/integration_openproject-4.0.0.tar.gz
+
+      - name: Prepare apps.json file
+        env:
+          APP_ID: integration_openproject
+          NEXCLOUD_PATH: /home/runner/html/nextcloud
+          WORKING_DIRECTORY: ${{ github.workspace }}
+        run: |
+          ## get artifact download URL
+          ARTIFACT_URL=${{ steps.upload.outputs.artifact_url }}
+          ## Prepare apps.json file
+          if [[ ! -f ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json ]]; then
+            echo "Signature file not found at ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json."
+            exit 1
+          fi
+
+          # Convert sign.txt content to one line by removing newlines
+          signature=$(tr -d '\n' < "${WORKING_DIRECTORY}/publish/sign.txt")
+          certificate=$(jq '.certificate' ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json)
+
+          cat > apps.json <<EOF
+          [
+            {
+              "id": "$APP_ID",
+              "releases": [
+                {
+                  "version": "$NEW_TAG",
+                  "minIntSize": 32,
+                  "download": "$ARTIFACT_URL",
+                  "licenses": [
+                    "agpl"
+                  ],
+                  "isNightly": false,
+                  "rawPlatformVersionSpec": "\u003E=28 \u003C=31",
+                  "signature": "$signature",
+                  "signatureDigest": "sha512"
+                }
+              ],
+              "certificate": $certificate
+            }
+          ]
+          EOF
+
+          cp apps.json ${NEXCLOUD_PATH}
+
+          if [[ -f ${NEXCLOUD_PATH}/apps.json ]]; then
+            echo "apps.json file has been copied successfully."
+          else
+            echo "Failed to copy apps.json to ${NEXCLOUD_PATH}."
+            exit 1
+          fi
+
+      - name: Update integration_openproject app
+        run: |
+          # latest data didn't get fetched properly, so we need to clear the appstore cache
+          echo "" > ~/html/nextcloud/data/appdata_*/appstore/apps.json
+          cd ~/html/nextcloud
+          php occ config:system:set ratelimit.protection.enabled --value false --type bool
+          php occ config:system:set appstoreurl --value "http://localhost"
+          php occ config:system:set allow_local_remote_servers --value true
+          php occ app:update --allow-unstable integration_openproject
+          if php occ app:list | grep -q "integration_openproject.*$NEW_TAG"; then
+            echo "App updated successfully to version $NEW_TAG"
+          else
+            echo "App not updated to version $NEW_TAG"
+            exit 1
+          fi
+
+      - name: API Tests
+        env:
+          NEXTCLOUD_BASE_URL: http://localhost
+        run: |
+          cd integration_openproject
+          # Run API tests
+          make api-test
