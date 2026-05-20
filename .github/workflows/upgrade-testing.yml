@@ -85,13 +85,23 @@ jobs:
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
           node-version: 20
-
-      - name: Setup Debug Session
-        uses: csexton/debugger-action@master
-
-      - name: Install and enable activity app
+      
+      - name: Wait for Nextcloud server to be ready
         run: |
-          mkdir -p apps
+          if ! timeout 5m bash -c '
+            until curl -s -f http://localhost/status.php | grep '"'"'"installed":true'"'"'; do
+              echo "[INFO] Waiting for server to be ready..."
+              sleep 10
+            done
+          '; then
+            echo "[ERROR] Server not ready within 5 minutes."
+            exit 1
+          fi
+
+      - name: Clone and Install activity app
+        run: |
+          # fix permissions for folder apps
+          sudo chown $USER:$USER apps
           cd apps
           git clone https://github.com/nextcloud/activity.git --depth 1 --branch ${{ matrix.nextcloudVersion }}
           # Enable apps
@@ -101,6 +111,16 @@ jobs:
           else
             docker exec nextcloud /bin/bash -c 'occ a:e activity'
           fi
+      
+      - name: Setup Debug Session
+        uses: csexton/debugger-action@master
+
+      - name: Build upgradable integration_openproject app
+        env:
+          WORKING_DIRECTORY: ${{ github.workspace }}
+        run: |
+          source integration_openproject/.github/scripts/build-upgradable-app.sh
+      
 
       # - name: Run custom server
       #   run: APPS_JSON_PATH=./apps.json node .github/scripts/restapi/server.js &
