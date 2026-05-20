@@ -1,26 +1,29 @@
 const http = require("http");
 const fs = require("fs");
+const path = require("path");
+
+const APPS_JSON_PATH = process.env.APPS_JSON_PATH;
 
 const server = http.createServer((req, res) => {
-
-  // FILE DOWNLOAD
-  if (req.url === "/file") {
-    fs.createReadStream("./test.txt").pipe(res);
-    return;
-  }
-
-  // API ROUTE
-  if (req.url === "/api" && req.method === "GET") {
+  // API ROUTE for GET /apps.json
+  if (req.url === "/apps.json" && req.method === "GET") {
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ message: "Hello world" }));
+    fs.readFile(APPS_JSON_PATH, "utf8", (err, data) => {
+      if (err) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ error: "Failed to read apps.json" }));
+        return;
+      }
+      res.end(data);
+    });
     return;
   }
-
-  // DEFAULT
-  res.statusCode = 404;
-  res.end("Not found");
+  else
+  {
+    res.statusCode = 404;
+    res.end("Not found");
+    return;
+  }
 });
 
-server.listen(3000, () => {
-  console.log("Running on http://localhost:3000");
-});
+server.listen(3000, () => {});

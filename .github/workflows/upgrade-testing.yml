@@ -1,27 +1,53 @@
+# SPDX-FileCopyrightText: 2026 Jankari Tech Pvt. Ltd.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 name: Upgrade Testing
 
 on: [pull_request]
 
 jobs:
-  build:
+  create-matrix:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Create matrix
+        id: create-matrix
+        env:
+          NEXTCLOUD_VERSIONS: "33"
+          PHP_VERSIONS: "8.3"
+          DEFAULT_PHP_VERSION: "8.3"
+          DEFAULT_DATABASE: "mysql"
+          # EXTRA_DATABASES: "pgsql"
+        run: |
+          MATRIX=$(./.github/scripts/generate-matrix.sh)
+          echo "matrix={\"include\": [$MATRIX]}" >> $GITHUB_OUTPUT
+    outputs:
+      matrix: ${{ steps.create-matrix.outputs.matrix }}
+
+  upgrade-test:
+    name: Upgrade Testing
+    needs: create-matrix
     runs-on: ubuntu-latest
-    env:
-      DJANGO_SETTINGS_MODULE: nextcloudappstore.settings.development
+    strategy:
+      matrix: ${{ fromJson(needs.create-matrix.outputs.matrix) }}
+
     services:
       nextcloud:
         image: ghcr.io/juliusknorr/nextcloud-dev-php82:master
         env:
-          SQL: mysql
-          SERVER_BRANCH: stable29
+          SQL: ${{ matrix.database }}
+          SERVER_BRANCH: ${{ matrix.nextcloudVersion }}
           NEXTCLOUD_AUTOINSTALL: "Yes"
-          NEXTCLOUD_AUTOINSTALL_APPS: viewer oidc groupfolders user_oidc
+          NEXTCLOUD_AUTOINSTALL_APPS: viewer oidc groupfolders user_oidc integration_openproject
           NEXTCLOUD_AUTOINSTALL_APPS_WAIT_TIME: 60
           WITH_REDIS: "YES"
         ports:
           - 80:80
         options: --name=nextcloud
         volumes:
-          - ${{ github.workspace }}:/var/www/html/apps-shared
+          - ${{ github.workspace }}/apps:/var/www/html/apps-shared
 
       # database-pgsql:
       #   image: ghcr.io/nextcloud/continuous-integration-postgres-14:latest
@@ -43,11 +69,41 @@ jobs:
         options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=3
 
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v3
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          path: integration_openproject
 
-      - name: Run custom server
-        run: node .github/scripts/restapi/server.js &
-    
+      # - name: Checkout
+      #   uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      #   with:
+      #     repository: nextcloud/activity
+      #     ref: ${{ matrix.nextcloudVersion }}
+      #     path: activity
+          
+      - name: Setup NodeJS
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 20
+
       - name: Setup Debug Session
         uses: csexton/debugger-action@master
+
+      - name: Install and enable activity app
+        run: |
+          mkdir -p apps
+          cd apps
+          git clone https://github.com/nextcloud/activity.git --depth 1 --branch ${{ matrix.nextcloudVersion }}
+          # Enable apps
+          if [ "${{matrix.nextcloudVersion}}" == "master" ]; then
+            # enable app even if it is not compatible with the master branch
+            docker exec nextcloud /bin/bash -c 'occ a:e -f activity'
+          else
+            docker exec nextcloud /bin/bash -c 'occ a:e activity'
+          fi
+
+      # - name: Run custom server
+      #   run: APPS_JSON_PATH=./apps.json node .github/scripts/restapi/server.js &
+    
+      # - name: Setup Debug Session
+      #   uses: csexton/debugger-action@master
