@@ -132,21 +132,15 @@ if [[ ! -s app.key || ! -s app.crt ]]; then
   exit 1
 fi
 
-
-
-
-
-
-
-
-
 log_info "Adding the generated certificate to nextcloud's root.crt..."
 nextcloud_root_crt="resources/codesigning/root.crt"
 
+app_crt_content=$(cat app.crt)
 
 if docker_command "test -f resources/codesigning/root.crt"; then
   docker_command "echo '' >> ${nextcloud_root_crt}"
-  docker_command "cat app.crt >> ${nextcloud_root_crt}"
+  cat app.crt | docker exec -i nextcloud \
+    /bin/bash -c "cat >> ${nextcloud_root_crt}"
 else
   log_error "Nextcloud's root.crt not found at ${nextcloud_root_crt}."
 fi

@@ -86,6 +86,13 @@ jobs:
         with:
           node-version: 20
       
+      - name: Setup PHP
+        uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc
+        with:
+          php-version: ${{ format('{0}.{1}', matrix.phpVersionMajor,matrix.phpVersionMinor) }}
+          extensions: mbstring, intl, mysql, gd
+          ini-values: post_max_size=256M, max_execution_time=180
+      
       - name: Wait for Nextcloud server to be ready
         run: |
           if ! timeout 5m bash -c '
@@ -112,18 +119,83 @@ jobs:
             docker exec nextcloud /bin/bash -c 'occ a:e activity'
           fi
       
-      - name: Setup Debug Session
-        uses: csexton/debugger-action@master
+      # - name: Setup Debug Session
+      #   uses: csexton/debugger-action@master
 
       - name: Build upgradable integration_openproject app
         env:
           WORKING_DIRECTORY: ${{ github.workspace }}
         run: |
           source integration_openproject/.github/scripts/build-upgradable-app.sh
-      
 
-      # - name: Run custom server
-      #   run: APPS_JSON_PATH=./apps.json node .github/scripts/restapi/server.js &
-    
-      # - name: Setup Debug Session
-      #   uses: csexton/debugger-action@master
+      - name: Prepare apps.json file
+        env:
+          APP_ID: integration_openproject
+          WORKING_DIRECTORY: ${{ github.workspace }}
+        run: |
+          cd $WORKING_DIRECTORY/publish
+          ## get artifact download URL
+          ARTIFACT_URL=${{ steps.upload.outputs.artifact_url }}
+          ## Prepare apps.json file
+          if [[ ! -f ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json ]]; then
+            echo "Signature file not found at ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json."
+            exit 1
+          fi
+
+          # Convert sign.txt content to one line by removing newlines
+          signature=$(tr -d '\n' < "${WORKING_DIRECTORY}/publish/sign.txt")
+          certificate=$(jq '.certificate' ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json)
+
+          cat > apps.json <<EOF
+          [
+            {
+              "id": "$APP_ID",
+              "releases": [
+                {
+                  "version": "$NEW_TAG",
+                  "minIntSize": 32,
+                  "download": "$ARTIFACT_URL",
+                  "licenses": [
+                    "agpl"
+                  ],
+                  "isNightly": false,
+                  "rawPlatformVersionSpec": "\u003E=28 \u003C=31",
+                  "signature": "$signature",
+                  "signatureDigest": "sha512"
+                }
+              ],
+              "certificate": $certificate
+            }
+          ]
+          EOF
+
+      - name: Run custom server
+        run: APPS_JSON_PATH=./publish/apps.json node .github/scripts/restapi/server.js &
+
+      - name: Update integration_openproject app
+        run: |
+          # latest data didn't get fetched properly, so we need to clear the appstore cache
+          docker exec nextcloud /bin/bash -c "echo '' > /var/www/html/data/appdata_*/appstore/apps.json"
+          docker exec nextcloud /bin/bash -c "php occ config:system:set ratelimit.protection.enabled --value false --type bool"
+          docker exec nextcloud /bin/bash -c "php occ config:system:set appstoreurl --value 'http://localhost:3000'"
+          docker exec nextcloud /bin/bash -c "php occ config:system:set allow_local_remote_servers --value true"
+          docker exec nextcloud /bin/bash -c "php occ app:update --allow-unstable integration_openproject"
+          # verify if the app got updated to new version
+          if docker exec nextcloud /bin/bash -c "php occ app:list | grep -q 'integration_openproject.*$NEW_TAG'"; then
+            echo "App updated successfully to version $NEW_TAG"
+          else
+            echo "App not updated to version $NEW_TAG"
+            exit 1
+          fi
+
+      
+      - name: API Tests
+        env:
+          NEXTCLOUD_BASE_URL: http://localhost
+        run: |
+          cd integration_openproject
+          # Run API tests
+          make api-test
+
+      - name: Setup Debug Session
+        uses: csexton/debugger-action@master
