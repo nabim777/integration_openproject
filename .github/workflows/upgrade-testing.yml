@@ -1,0 +1,53 @@
+name: Upgrade Testing
+
+on: [pull_request]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      DJANGO_SETTINGS_MODULE: nextcloudappstore.settings.development
+    services:
+      nextcloud:
+        image: ghcr.io/juliusknorr/nextcloud-dev-php82:master
+        env:
+          SQL: mysql
+          SERVER_BRANCH: stable29
+          NEXTCLOUD_AUTOINSTALL: "Yes"
+          NEXTCLOUD_AUTOINSTALL_APPS: viewer oidc groupfolders user_oidc
+          NEXTCLOUD_AUTOINSTALL_APPS_WAIT_TIME: 60
+          WITH_REDIS: "YES"
+        ports:
+          - 80:80
+        options: --name=nextcloud
+        volumes:
+          - ${{ github.workspace }}:/var/www/html/apps-shared
+
+      # database-pgsql:
+      #   image: ghcr.io/nextcloud/continuous-integration-postgres-14:latest
+      #   env:
+      #     POSTGRES_PASSWORD: postgres
+      #     POSTGRES_USER: postgres
+      #     POSTGRES_DB: nextcloud
+
+      database-mysql:
+        image: ghcr.io/nextcloud/continuous-integration-mariadb-10.5:latest
+        env:
+          MYSQL_ROOT_PASSWORD: 'nextcloud'
+          MYSQL_PASSWORD: 'nextcloud'
+          MYSQL_USER: 'nextcloud'
+          MYSQL_DATABASE: 'nextcloud'
+
+      redis:
+        image: ghcr.io/nextcloud/continuous-integration-redis:latest
+        options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=3
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v3
+
+      - name: Run custom server
+        run: node .github/scripts/restapi/server.js &
+    
+      - name: Setup Debug Session
+        uses: csexton/debugger-action@master
