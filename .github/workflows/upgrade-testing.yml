@@ -119,6 +119,7 @@ jobs:
           source .github/scripts/build-upgradable-app.sh
 
       - name: Create artifacts
+        id: upload
         uses: actions/upload-artifact@v7
         with:
           name: integration_openproject-4.0.0
@@ -131,10 +132,10 @@ jobs:
           WORKING_DIRECTORY: ${{ github.workspace }}
         run: |
           ## get artifact download URL
-          ARTIFACT_URL=$(echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts"
+          ARTIFACT_URL=${{ steps.upload.outputs.artifact_url }}
           ## Prepare apps.json file
           if [[ ! -f ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json ]]; then
-            log_error "Signature file not found at ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json."
+            echo "Signature file not found at ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json."
             exit 1
           fi
 
@@ -150,7 +151,7 @@ jobs:
                 {
                   "version": "$NEW_TAG",
                   "minIntSize": 32,
-                  "download": "http://localhost/$APP_ID-$NEW_TAG.tar.gz",
+                  "download": "$ARTIFACT_URL",
                   "licenses": [
                     "agpl"
                   ],
@@ -168,9 +169,9 @@ jobs:
           cp apps.json ${NEXCLOUD_PATH}
 
           if [[ -f ${NEXCLOUD_PATH}/apps.json ]]; then
-            log_success "apps.json file has been copied successfully."
+            echo "apps.json file has been copied successfully."
           else
-            log_error "Failed to copy apps.json to ${NEXCLOUD_PATH}."
+            echo "Failed to copy apps.json to ${NEXCLOUD_PATH}."
             exit 1
           fi
 
