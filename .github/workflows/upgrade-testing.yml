@@ -139,11 +139,9 @@ jobs:
             NEXTCLOUD_PATH=/var/www/html \
             source integration_openproject/.github/scripts/build-upgradable-app.sh"
           cd build-app/publish
-          export NEW_TAG=$(cat integration_openproject_new_tag.txt)
-          ls -l
-
-      - name: Setup Debug Session
-        uses: csexton/debugger-action@master
+          # fix permissions for generated files
+          # chown -R $USER integration_openproject
+          echo "NEW_TAG=$(cat integration_openproject_new_tag.txt)" >> $GITHUB_ENV
 
       - name: Create artifacts
         id: upload
@@ -151,25 +149,23 @@ jobs:
         with:
           name: integration_openproject-${{ env.NEW_TAG }}
           path: ${{ github.workspace }}/build-app/publish/integration_openproject-${{ env.NEW_TAG }}.tar.gz
-
+          archive: false
 
       - name: Prepare apps.json file
         env:
           APP_ID: integration_openproject
           WORKING_DIRECTORY: ${{ github.workspace }}
         run: |
-          cd $WORKING_DIRECTORY/build-app/publish
-          ## get artifact download URL
-          ARTIFACT_URL=${{ steps.upload.outputs.artifact_url }}
-          ## Prepare apps.json file
           if [[ ! -f ${WORKING_DIRECTORY}/build-app/publish/integration_openproject/appinfo/signature.json ]]; then
             echo "Signature file not found at ${WORKING_DIRECTORY}/build-app/publish/integration_openproject/appinfo/signature.json."
             exit 1
           fi
-
+          certificate=$(jq '.certificate' "${WORKING_DIRECTORY}/build-app/publish/integration_openproject/appinfo/signature.json")
           # Convert sign.txt content to one line by removing newlines
-          signature=$(tr -d '\n' < "sign.txt")
-          certificate=$(jq '.certificate' integration_openproject/appinfo/signature.json)
+          signature=$(tr -d '\n' < "${WORKING_DIRECTORY}/build-app/publish/sign.txt")
+
+          ## get artifact download URL
+          ARTIFACT_URL=${{ steps.upload.outputs.artifact_url }}
 
           cat > apps.json <<EOF
           [
@@ -195,7 +191,10 @@ jobs:
           EOF
 
       - name: Run custom server
-        run: APPS_JSON_PATH=./build-app/publish/apps.json node .github/scripts/restapi/server.js &
+        run: APPS_JSON_PATH=./apps.json node integration_openproject/.github/scripts/restapi/server.js &
+
+      - name: Setup Debug Session
+        uses: csexton/debugger-action@master
 
       - name: Update integration_openproject app
         run: |
@@ -213,7 +212,6 @@ jobs:
             exit 1
           fi
 
-      
       - name: API Tests
         env:
           NEXTCLOUD_BASE_URL: http://localhost
