@@ -135,6 +135,11 @@ fi
 # sudo chown -R $USER: $APP_ID
 
 # Sign the app
+# fix permissions for signing
+chown www-data app.key
+chown www-data app.crt
+chown -R www-data integration_openproject
+
 # need full path for signing
 log_info "Signing the app using occ integrity:sign-app command..."
 php ${NEXTCLOUD_PATH}/occ integrity:sign-app \
@@ -142,20 +147,11 @@ php ${NEXTCLOUD_PATH}/occ integrity:sign-app \
   --certificate=${WORKING_DIRECTORY}/publish/app.crt \
   --path=${WORKING_DIRECTORY}/publish/$APP_ID || { log_error "Failed to sign app."; exit 1; }
 
-# php occ integrity:sign-app \
-#   --privateKey=/var/local/publish/app.key \
-#   --certificate=/var/local/publish/app.crt \
-#   --path=/var/local/publish/integration_openproject
 
 # php /var/www/html/occ integrity:sign-app \
-#   --privateKey=/var/local/publish/app.key \
-#   --certificate=/var/local/publish/app.crt \
-#   --path=/var/local/publish/integration_openproject
-
-# php /home/runner/html/nextcloud/occ integrity:sign-app \
-#   --privateKey=/home/runner/work/integration_openproject/integration_openproject/publish/app.key \
-#   --certificate=/home/runner/work/integration_openproject/integration_openproject/publish/app.crt \
-#   --path=/home/runner/work/integration_openproject/integration_openproject/publish/integration_openproject
+#   --privateKey=/var/www/html/build-app-shared/publish/app.key \
+#   --certificate=/var/www/html/build-app-shared/publish/app.crt \
+#   --path=/var/www/html/build-app-shared/publish/integration_openproject
 
 # Archive the app
 tar -czf $APP_ID-$NEW_TAG.tar.gz $APP_ID

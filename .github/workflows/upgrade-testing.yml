@@ -127,8 +127,8 @@ jobs:
           sudo chown -R $USER:$USER build-app
           cp -R integration_openproject build-app
 
-      - name: Setup Debug Session
-        uses: csexton/debugger-action@master
+      # - name: Setup Debug Session
+      #   uses: csexton/debugger-action@master
 
       - name: Build upgradable app inside container
         run: |
