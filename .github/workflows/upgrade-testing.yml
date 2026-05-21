@@ -48,7 +48,7 @@ jobs:
         options: --name=nextcloud
         volumes:
           - ${{ github.workspace }}/apps:/var/www/html/apps-shared
-          - ${{ github.workspace }}/files:/var/www/html/apps-writable
+          - ${{ github.workspace }}/files:/var/local
 
       # database-pgsql:
       #   image: ghcr.io/nextcloud/continuous-integration-postgres-14:latest
@@ -119,27 +119,29 @@ jobs:
           else
             docker exec nextcloud /bin/bash -c 'occ a:e activity'
           fi
-      
-      # - name: Setup Debug Session
-      #   uses: csexton/debugger-action@master
 
       - name: Build upgradable integration_openproject app
         env:
           NEXTCLOUD_PATH: /var/www/html
           WORKING_DIRECTORY: /var/www/html/apps-writable
           APP_ID: integration_openproject
-
         run: |
           sudo chown -R $USER:$USER files
           make -C integration_openproject
           cp -R integration_openproject files
 
-          docker exec \
-            -e APP_ID="$APP_ID" \
-            -e WORKING_DIRECTORY="$WORKING_DIRECTORY" \
-            -e NEXTCLOUD_PATH="$NEXTCLOUD_PATH" \
-            nextcloud \
-            /bin/bash -c "source apps-writable/integration_openproject/.github/scripts/build-upgradable-app.sh"
+      - name: Setup Debug Session
+        uses: csexton/debugger-action@master
+
+      - name: Build upgradable app inside container
+        run: |
+          docker exec nextcloud /bin/bash -c "\
+            cd /var/local && \
+            APP_ID=integration_openproject \
+            WORKING_DIRECTORY=/var/local \
+            NEXTCLOUD_PATH=/var/www/html \
+            source integration_openproject/.github/scripts/build-upgradable-app.sh"
+
 
       - name: Create artifacts
         id: upload
