@@ -27,16 +27,13 @@ log_success() {
   echo -e "\e[32m$1\e[0m"
 }
 
-docker_command() {
-  docker exec nextcloud /bin/bash -c "$1"
-}
-
 # Env required
+# NEXCLOUD_PATH # Path to nextcloud where occ command is available.
 # WORKING_DIRECTORY # Directory or path where the integration_openproject repo is located.
 APP_ID=integration_openproject
 
-if [[ -z "$WORKING_DIRECTORY" ]]; then
-  log_error "Environment variable WORKING_DIRECTORY is missing."
+if [[ -z "$NEXCLOUD_PATH" ]] || [[ -z "$WORKING_DIRECTORY" ]]; then
+  log_error "Environment variables NEXCLOUD_PATH or WORKING_DIRECTORY are missing."
   exit 1
 fi
 
@@ -46,9 +43,6 @@ if [[ ! -d "$WORKING_DIRECTORY/integration_openproject" ]]; then
   log_error "integration_openproject directory not found on path $WORKING_DIRECTORY"
   exit 1
 fi
-
-# build the integration_openproject app
-make -C integration_openproject
 
 mkdir -p publish
 
@@ -96,14 +90,8 @@ integration_openproject publish/
 
 cd publish
 
-# get current version of integration_openproject inside the docker container and update to new version
-current_version=$(
-  docker_command "php occ app:list --output=json | jq -r '.enabled.integration_openproject'"
-)
-if [[ -z "$current_version" ]]; then
-  log_error "Failed to get current version of integration_openproject app."
-  exit 1
-fi
+# get current version of integration_openproject and update to new version
+current_version=$(php ${NEXCLOUD_PATH}/occ app:list --output=json | jq -r '.enabled.integration_openproject') || { log_error "Failed to get current version of integration_openproject app."; exit 1; }
 IFS=. read -r a b c <<< "$current_version"
 NEW_TAG="$((a+1)).$b.$c"
 
@@ -133,16 +121,13 @@ if [[ ! -s app.key || ! -s app.crt ]]; then
 fi
 
 log_info "Adding the generated certificate to nextcloud's root.crt..."
-nextcloud_root_crt="resources/codesigning/root.crt"
-
-app_crt_content=$(cat app.crt)
-
-if docker_command "test -f resources/codesigning/root.crt"; then
-  docker_command "echo '' >> ${nextcloud_root_crt}"
-  cat app.crt | docker exec -i nextcloud \
-    /bin/bash -c "cat >> ${nextcloud_root_crt}"
+nextcloud_root_crt="${NEXCLOUD_PATH}/resources/codesigning/root.crt"
+if [[ -f ${nextcloud_root_crt} ]]; then
+  echo "" >> ${nextcloud_root_crt}
+  cat app.crt >> ${nextcloud_root_crt}
 else
   log_error "Nextcloud's root.crt not found at ${nextcloud_root_crt}."
+  exit 1
 fi
 
 # fix permisions for signing
@@ -152,10 +137,10 @@ sudo chown -R $USER: $APP_ID
 # Sign the app
 # need full path for signing
 log_info "Signing the app using occ integrity:sign-app command..."
-docker_command "php occ integrity:sign-app \
+php ${NEXCLOUD_PATH}/occ integrity:sign-app \
   --privateKey=${WORKING_DIRECTORY}/publish/app.key \
   --certificate=${WORKING_DIRECTORY}/publish/app.crt \
-  --path=${WORKING_DIRECTORY}/publish/$APP_ID" || { log_error "Failed to sign the app using occ integrity:sign-app command."; exit 1; }
+  --path=${WORKING_DIRECTORY}/publish/$APP_ID || { log_error "Failed to sign app."; exit 1; }
 
 # php /home/runner/html/nextcloud/occ integrity:sign-app \
 #   --privateKey=/home/runner/work/integration_openproject/integration_openproject/publish/app.key \
@@ -170,8 +155,21 @@ if [[ ! -f $APP_ID-$NEW_TAG.tar.gz ]]; then
 fi
 log_success "Archived the app into $APP_ID-$NEW_TAG.tar.gz."
 
-# Sign the archive
-sudo openssl dgst -sha512 -sign app.key $APP_ID-$NEW_TAG.tar.gz | openssl base64 | tee ${WORKING_DIRECTORY}/publish/sign.txt || { log_error "Failed to sign the archive."; exit 1; }
+#####################
+# Sign the archive   #
+#####################
+# Check if openssl exists, otherwise install it
+if ! command -v openssl >/dev/null 2>&1; then
+    echo "OpenSSL not found. Installing..."
+    sudo apt update && sudo apt install -y openssl || {
+        echo "Failed to install OpenSSL."
+        exit 1
+    }
+fi
+
+sudo openssl dgst -sha512 -sign app.key $APP_ID-$NEW_TAG.tar.gz \
+  | openssl base64 \
+  | tee ${WORKING_DIRECTORY}/publish/sign.txt
 if [[ ! -s ${WORKING_DIRECTORY}/publish/sign.txt ]]; then
   log_error "Failed to sign the archive. Signature file sign.txt is empty or not found."
   exit 1
@@ -180,3 +178,54 @@ else
 fi
 
 log_success "App build and release process has been completed successfully."
+
+# ## copy archieve in nextcloud directory to download
+# cp $APP_ID-$NEW_TAG.tar.gz ${NEXCLOUD_PATH}/$APP_ID-$NEW_TAG.tar.gz
+# if [[ -f ${NEXCLOUD_PATH}/$APP_ID-$NEW_TAG.tar.gz ]]; then
+#   log_success "App archive has been copied successfully."
+# else
+#   log_error "Failed to copy app archive to ${NEXCLOUD_PATH}."
+#   exit 1
+# fi
+
+# ## Prepare apps.json file
+# if [[ ! -f ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json ]]; then
+#   log_error "Signature file not found at ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json."
+#   exit 1
+# fi
+
+# # Convert sign.txt content to one line by removing newlines
+# signature=$(tr -d '\n' < "${WORKING_DIRECTORY}/publish/sign.txt")
+# certificate=$(jq '.certificate' ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json)
+
+# cat > apps.json <<EOF
+# [
+#   {
+#     "id": "$APP_ID",
+#     "releases": [
+#       {
+#         "version": "$NEW_TAG",
+#         "minIntSize": 32,
+#         "download": "http://localhost/$APP_ID-$NEW_TAG.tar.gz",
+#         "licenses": [
+#           "agpl"
+#         ],
+#         "isNightly": false,
+#         "rawPlatformVersionSpec": "\u003E=28 \u003C=31",
+#         "signature": "$signature",
+#         "signatureDigest": "sha512"
+#       }
+#     ],
+#     "certificate": $certificate
+#   }
+# ]
+# EOF
+
+# cp apps.json ${NEXCLOUD_PATH}
+
+# if [[ -f ${NEXCLOUD_PATH}/apps.json ]]; then
+#   log_success "apps.json file has been copied successfully."
+# else
+#   log_error "Failed to copy apps.json to ${NEXCLOUD_PATH}."
+#   exit 1
+# fi

@@ -48,6 +48,7 @@ jobs:
         options: --name=nextcloud
         volumes:
           - ${{ github.workspace }}/apps:/var/www/html/apps-shared
+          - ${{ github.workspace }}/files:/var/www/html/apps-writable
 
       # database-pgsql:
       #   image: ghcr.io/nextcloud/continuous-integration-postgres-14:latest
@@ -124,27 +125,46 @@ jobs:
 
       - name: Build upgradable integration_openproject app
         env:
-          WORKING_DIRECTORY: ${{ github.workspace }}
+          NEXTCLOUD_PATH: /var/www/html
+          WORKING_DIRECTORY: /var/www/html/apps-writable
+          APP_ID: integration_openproject
+
         run: |
-          source integration_openproject/.github/scripts/build-upgradable-app.sh
+          sudo chown -R $USER:$USER files
+          make -C integration_openproject
+          cp -R integration_openproject files
+
+          docker exec \
+            -e APP_ID="$APP_ID" \
+            -e WORKING_DIRECTORY="$WORKING_DIRECTORY" \
+            -e NEXTCLOUD_PATH="$NEXTCLOUD_PATH" \
+            nextcloud \
+            /bin/bash -c "source apps-writable/integration_openproject/.github/scripts/build-upgradable-app.sh"
+
+      - name: Create artifacts
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration_openproject-4.0.0
+          path: ${{ github.workspace }}/files/publish/integration_openproject-4.0.0.tar.gz
 
       - name: Prepare apps.json file
         env:
           APP_ID: integration_openproject
           WORKING_DIRECTORY: ${{ github.workspace }}
         run: |
-          cd $WORKING_DIRECTORY/publish
+          cd $WORKING_DIRECTORY/files/publish
           ## get artifact download URL
           ARTIFACT_URL=${{ steps.upload.outputs.artifact_url }}
           ## Prepare apps.json file
-          if [[ ! -f ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json ]]; then
-            echo "Signature file not found at ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json."
+          if [[ ! -f ${WORKING_DIRECTORY}/files/publish/integration_openproject/appinfo/signature.json ]]; then
+            echo "Signature file not found at ${WORKING_DIRECTORY}/files/publish/integration_openproject/appinfo/signature.json."
             exit 1
           fi
 
           # Convert sign.txt content to one line by removing newlines
-          signature=$(tr -d '\n' < "${WORKING_DIRECTORY}/publish/sign.txt")
-          certificate=$(jq '.certificate' ${WORKING_DIRECTORY}/publish/integration_openproject/appinfo/signature.json)
+          signature=$(tr -d '\n' < "${WORKING_DIRECTORY}/files/publish/sign.txt")
+          certificate=$(jq '.certificate' ${WORKING_DIRECTORY}/files/publish/integration_openproject/appinfo/signature.json)
 
           cat > apps.json <<EOF
           [
