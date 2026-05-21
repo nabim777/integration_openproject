@@ -95,9 +95,7 @@ current_version=$(php ${NEXTCLOUD_PATH}/occ app:list --output=json | jq -r '.ena
 IFS=. read -r a b c <<< "$current_version"
 NEW_TAG="$((a+1)).$b.$c"
 
-# export NEW_TAG to be used in CI to check if the app version has been updated successfully
-export NEW_TAG
-
+echo "$NEW_TAG" >> integration_openproject_new_tag.txt
 # update version in info.xml
 sed -i "s|<version>.*</version>|<version>$NEW_TAG</version>|" "integration_openproject/appinfo/info.xml" 
 

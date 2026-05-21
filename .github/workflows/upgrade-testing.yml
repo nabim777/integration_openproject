@@ -138,31 +138,33 @@ jobs:
             WORKING_DIRECTORY=/var/www/html/build-app-shared \
             NEXTCLOUD_PATH=/var/www/html \
             source integration_openproject/.github/scripts/build-upgradable-app.sh"
+          # 
+          export NEW_TAG=$(cat integration_openproject_new_tag.txt)
 
       - name: Create artifacts
         id: upload
         uses: actions/upload-artifact@v7
         with:
-          name: integration_openproject-4.0.0
-          path: ${{ github.workspace }}/files/publish/integration_openproject-4.0.0.tar.gz
+          name: integration_openproject-$NEW_TAG
+          path: ${{ github.workspace }}/build-app/publish/integration_openproject-$NEW_TAG.tar.gz
 
       - name: Prepare apps.json file
         env:
           APP_ID: integration_openproject
           WORKING_DIRECTORY: ${{ github.workspace }}
         run: |
-          cd $WORKING_DIRECTORY/files/publish
+          cd $WORKING_DIRECTORY/build-app/publish
           ## get artifact download URL
           ARTIFACT_URL=${{ steps.upload.outputs.artifact_url }}
           ## Prepare apps.json file
-          if [[ ! -f ${WORKING_DIRECTORY}/files/publish/integration_openproject/appinfo/signature.json ]]; then
-            echo "Signature file not found at ${WORKING_DIRECTORY}/files/publish/integration_openproject/appinfo/signature.json."
+          if [[ ! -f ${WORKING_DIRECTORY}/build-app/publish/integration_openproject/appinfo/signature.json ]]; then
+            echo "Signature file not found at ${WORKING_DIRECTORY}/build-app/publish/integration_openproject/appinfo/signature.json."
             exit 1
           fi
 
           # Convert sign.txt content to one line by removing newlines
-          signature=$(tr -d '\n' < "${WORKING_DIRECTORY}/files/publish/sign.txt")
-          certificate=$(jq '.certificate' ${WORKING_DIRECTORY}/files/publish/integration_openproject/appinfo/signature.json)
+          signature=$(tr -d '\n' < "sign.txt")
+          certificate=$(jq '.certificate' integration_openproject/appinfo/signature.json)
 
           cat > apps.json <<EOF
           [
