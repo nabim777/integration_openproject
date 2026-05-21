@@ -148,6 +148,9 @@ jobs:
           name: integration_openproject-$NEW_TAG
           path: ${{ github.workspace }}/build-app/publish/integration_openproject-$NEW_TAG.tar.gz
 
+      - name: Setup Debug Session
+        uses: csexton/debugger-action@master
+
       - name: Prepare apps.json file
         env:
           APP_ID: integration_openproject
@@ -190,7 +193,7 @@ jobs:
           EOF
 
       - name: Run custom server
-        run: APPS_JSON_PATH=./publish/apps.json node .github/scripts/restapi/server.js &
+        run: APPS_JSON_PATH=./build-app/publish/apps.json node .github/scripts/restapi/server.js &
 
       - name: Update integration_openproject app
         run: |
@@ -217,5 +220,3 @@ jobs:
           # Run API tests
           make api-test
 
-      - name: Setup Debug Session
-        uses: csexton/debugger-action@master
