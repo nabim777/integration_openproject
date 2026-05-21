@@ -30,7 +30,7 @@ const server = http.createServer((req, res) => {
         return;
       }
 
-      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Type", "application/x-gzip");
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
       res.setHeader("Content-Length", stats.size);
 

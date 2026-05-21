@@ -45,6 +45,7 @@ jobs:
           WITH_REDIS: "YES"
         ports:
           - 80:80
+          - 3000:3000
         options: --name=nextcloud
         volumes:
           - ${{ github.workspace }}/extra-apps:/var/www/html/apps-shared
@@ -175,7 +176,7 @@ jobs:
                 {
                   "version": "$NEW_TAG",
                   "minIntSize": 32,
-                  "download": "http://host.docker.internal:3000/download/integration_openproject-${NEW_TAG}.tar.gz",
+                  "download": "http://localhost:8080/integration_openproject-${NEW_TAG}.tar.gz",
                   "licenses": [
                     "agpl"
                   ],
@@ -189,22 +190,30 @@ jobs:
             }
           ]
           EOF
+          sudo cp apps.json build-app/publish
 
-      - name: Run custom server
-        run: |
-          APPS_JSON_PATH=./apps.json \
-            ARCHIEVE_FILE_PATH=./build-app/publish/integration_openproject-${NEW_TAG}.tar.gz \
-            node integration_openproject/.github/scripts/restapi/server.js &
+      # - name: Setup PHP’s built-in web server
+      #   run: |
+      #     mkdir -p webRoot
+      #     cp apps.json build-app/publish/integration_openproject-${NEW_TAG}.tar.gz webRoot/
+      #     php -S 0.0.0.0:3000 -t webRoot &
 
-      - name: Setup Debug Session
-        uses: csexton/debugger-action@master
+      # - name: Run custom server
+      #   run: |
+          # APPS_JSON_PATH=./apps.json \
+          #   ARCHIEVE_FILE_PATH=./build-app/publish/integration_openproject-${NEW_TAG}.tar.gz \
+          #   node integration_openproject/.github/scripts/restapi/server.js &
+
+      # - name: Setup Debug Session
+      #   uses: csexton/debugger-action@master
 
       - name: Update integration_openproject app
         run: |
+          docker exec nextcloud /bin/bash -c "cd build-app-shared && php -S localhost:8080 -t publish &"
           # latest data didn't get fetched properly, so we need to clear the appstore cache
           docker exec nextcloud /bin/bash -c "echo '' > /var/www/html/data/appdata_*/appstore/apps.json"
           docker exec nextcloud /bin/bash -c "php occ config:system:set ratelimit.protection.enabled --value false --type bool"
-          docker exec nextcloud /bin/bash -c "php occ config:system:set appstoreurl --value 'http://host.docker.internal:3000'"
+          docker exec nextcloud /bin/bash -c "php occ config:system:set appstoreurl --value 'http://localhost:8080'"
           docker exec nextcloud /bin/bash -c "php occ config:system:set allow_local_remote_servers --value true"
           docker exec nextcloud /bin/bash -c "php occ app:update --allow-unstable integration_openproject"
           # verify if the app got updated to new version
