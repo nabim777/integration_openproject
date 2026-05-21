@@ -175,7 +175,7 @@ jobs:
                 {
                   "version": "$NEW_TAG",
                   "minIntSize": 32,
-                  "download": "http://localhost:3000/download/integration_openproject-${NEW_TAG}.tar.gz",
+                  "download": "http://host.docker.internal:3000/download/integration_openproject-${NEW_TAG}.tar.gz",
                   "licenses": [
                     "agpl"
                   ],
@@ -196,15 +196,15 @@ jobs:
             ARCHIEVE_FILE_PATH=./build-app/publish/integration_openproject-${NEW_TAG}.tar.gz \
             node integration_openproject/.github/scripts/restapi/server.js &
 
-      # - name: Setup Debug Session
-      #   uses: csexton/debugger-action@master
+      - name: Setup Debug Session
+        uses: csexton/debugger-action@master
 
       - name: Update integration_openproject app
         run: |
           # latest data didn't get fetched properly, so we need to clear the appstore cache
           docker exec nextcloud /bin/bash -c "echo '' > /var/www/html/data/appdata_*/appstore/apps.json"
           docker exec nextcloud /bin/bash -c "php occ config:system:set ratelimit.protection.enabled --value false --type bool"
-          docker exec nextcloud /bin/bash -c "php occ config:system:set appstoreurl --value 'http://localhost:3000'"
+          docker exec nextcloud /bin/bash -c "php occ config:system:set appstoreurl --value 'http://host.docker.internal:3000'"
           docker exec nextcloud /bin/bash -c "php occ config:system:set allow_local_remote_servers --value true"
           docker exec nextcloud /bin/bash -c "php occ app:update --allow-unstable integration_openproject"
           # verify if the app got updated to new version
