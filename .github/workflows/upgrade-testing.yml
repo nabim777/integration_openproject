@@ -138,18 +138,20 @@ jobs:
             WORKING_DIRECTORY=/var/www/html/build-app-shared \
             NEXTCLOUD_PATH=/var/www/html \
             source integration_openproject/.github/scripts/build-upgradable-app.sh"
-          # 
+          cd build-app/publish
           export NEW_TAG=$(cat integration_openproject_new_tag.txt)
+          ls -l
+
+      - name: Setup Debug Session
+        uses: csexton/debugger-action@master
 
       - name: Create artifacts
         id: upload
         uses: actions/upload-artifact@v7
         with:
-          name: integration_openproject-$NEW_TAG
-          path: ${{ github.workspace }}/build-app/publish/integration_openproject-$NEW_TAG.tar.gz
+          name: integration_openproject-${{ env.NEW_TAG }}
+          path: ${{ github.workspace }}/build-app/publish/integration_openproject-${{ env.NEW_TAG }}.tar.gz
 
-      - name: Setup Debug Session
-        uses: csexton/debugger-action@master
 
       - name: Prepare apps.json file
         env:
