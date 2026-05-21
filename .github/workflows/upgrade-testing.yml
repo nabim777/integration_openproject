@@ -47,8 +47,8 @@ jobs:
           - 80:80
         options: --name=nextcloud
         volumes:
-          - ${{ github.workspace }}/apps:/var/www/html/apps-shared
-          - ${{ github.workspace }}/files:/var/local
+          - ${{ github.workspace }}/extra-apps:/var/www/html/apps-shared
+          - ${{ github.workspace }}/build-app:/var/www/html/build-app-shared
 
       # database-pgsql:
       #   image: ghcr.io/nextcloud/continuous-integration-postgres-14:latest
@@ -75,12 +75,12 @@ jobs:
         with:
           path: integration_openproject
 
-      # - name: Checkout
-      #   uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-      #   with:
-      #     repository: nextcloud/activity
-      #     ref: ${{ matrix.nextcloudVersion }}
-      #     path: activity
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: nextcloud/activity
+          ref: ${{ matrix.nextcloudVersion }}
+          path: activity
           
       - name: Setup NodeJS
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
@@ -108,11 +108,11 @@ jobs:
 
       - name: Clone and Install activity app
         run: |
-          # fix permissions for folder apps
-          sudo chown $USER:$USER apps
-          cd apps
+          # fix permissions for folder extra-apps
+          sudo chown $USER:$USER extra-apps
+          cd extra-apps
           git clone https://github.com/nextcloud/activity.git --depth 1 --branch ${{ matrix.nextcloudVersion }}
-          # Enable apps
+          # Enable activity apps
           if [ "${{matrix.nextcloudVersion}}" == "master" ]; then
             # enable app even if it is not compatible with the master branch
             docker exec nextcloud /bin/bash -c 'occ a:e -f activity'
@@ -121,14 +121,11 @@ jobs:
           fi
 
       - name: Build upgradable integration_openproject app
-        env:
-          NEXTCLOUD_PATH: /var/www/html
-          WORKING_DIRECTORY: /var/www/html/apps-writable
-          APP_ID: integration_openproject
         run: |
-          sudo chown -R $USER:$USER files
           make -C integration_openproject
-          cp -R integration_openproject files
+          # fix permissions for build-app folder
+          sudo chown -R $USER:$USER build-app
+          cp -R integration_openproject build-app
 
       - name: Setup Debug Session
         uses: csexton/debugger-action@master
@@ -136,12 +133,11 @@ jobs:
       - name: Build upgradable app inside container
         run: |
           docker exec nextcloud /bin/bash -c "\
-            cd /var/local && \
+            cd build-app-shared && \
             APP_ID=integration_openproject \
-            WORKING_DIRECTORY=/var/local \
+            WORKING_DIRECTORY=/var/www/html/build-app-shared \
             NEXTCLOUD_PATH=/var/www/html \
             source integration_openproject/.github/scripts/build-upgradable-app.sh"
-
 
       - name: Create artifacts
         id: upload

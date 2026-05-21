@@ -28,12 +28,12 @@ log_success() {
 }
 
 # Env required
-# NEXCLOUD_PATH # Path to nextcloud where occ command is available.
+# NEXTCLOUD_PATH # Path to nextcloud where occ command is available.
 # WORKING_DIRECTORY # Directory or path where the integration_openproject repo is located.
 APP_ID=integration_openproject
 
-if [[ -z "$NEXCLOUD_PATH" ]] || [[ -z "$WORKING_DIRECTORY" ]]; then
-  log_error "Environment variables NEXCLOUD_PATH or WORKING_DIRECTORY are missing."
+if [[ -z "$NEXTCLOUD_PATH" ]] || [[ -z "$WORKING_DIRECTORY" ]]; then
+  log_error "Environment variables NEXTCLOUD_PATH or WORKING_DIRECTORY are missing."
   exit 1
 fi
 
@@ -91,7 +91,7 @@ integration_openproject publish/
 cd publish
 
 # get current version of integration_openproject and update to new version
-current_version=$(php ${NEXCLOUD_PATH}/occ app:list --output=json | jq -r '.enabled.integration_openproject') || { log_error "Failed to get current version of integration_openproject app."; exit 1; }
+current_version=$(php ${NEXTCLOUD_PATH}/occ app:list --output=json | jq -r '.enabled.integration_openproject') || { log_error "Failed to get current version of integration_openproject app."; exit 1; }
 IFS=. read -r a b c <<< "$current_version"
 NEW_TAG="$((a+1)).$b.$c"
 
@@ -121,7 +121,7 @@ if [[ ! -s app.key || ! -s app.crt ]]; then
 fi
 
 log_info "Adding the generated certificate to nextcloud's root.crt..."
-nextcloud_root_crt="${NEXCLOUD_PATH}/resources/codesigning/root.crt"
+nextcloud_root_crt="${NEXTCLOUD_PATH}/resources/codesigning/root.crt"
 if [[ -f ${nextcloud_root_crt} ]]; then
   echo "" >> ${nextcloud_root_crt}
   cat app.crt >> ${nextcloud_root_crt}
@@ -131,16 +131,26 @@ else
 fi
 
 # fix permisions for signing
-sudo chown $USER: app.key
-sudo chown -R $USER: $APP_ID
+# sudo chown $USER: app.key
+# sudo chown -R $USER: $APP_ID
 
 # Sign the app
 # need full path for signing
 log_info "Signing the app using occ integrity:sign-app command..."
-php ${NEXCLOUD_PATH}/occ integrity:sign-app \
+php ${NEXTCLOUD_PATH}/occ integrity:sign-app \
   --privateKey=${WORKING_DIRECTORY}/publish/app.key \
   --certificate=${WORKING_DIRECTORY}/publish/app.crt \
   --path=${WORKING_DIRECTORY}/publish/$APP_ID || { log_error "Failed to sign app."; exit 1; }
+
+# php occ integrity:sign-app \
+#   --privateKey=/var/local/publish/app.key \
+#   --certificate=/var/local/publish/app.crt \
+#   --path=/var/local/publish/integration_openproject
+
+# php /var/www/html/occ integrity:sign-app \
+#   --privateKey=/var/local/publish/app.key \
+#   --certificate=/var/local/publish/app.crt \
+#   --path=/var/local/publish/integration_openproject
 
 # php /home/runner/html/nextcloud/occ integrity:sign-app \
 #   --privateKey=/home/runner/work/integration_openproject/integration_openproject/publish/app.key \
