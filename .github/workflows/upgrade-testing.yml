@@ -19,7 +19,7 @@ jobs:
           PHP_VERSIONS: "8.3"
           DEFAULT_PHP_VERSION: "8.3"
           DEFAULT_DATABASE: "mysql"
-          # EXTRA_DATABASES: "pgsql"
+          EXTRA_DATABASES: "pgsql"
         run: |
           MATRIX=$(./.github/scripts/generate-matrix.sh)
           echo "matrix={\"include\": [$MATRIX]}" >> $GITHUB_OUTPUT
@@ -51,12 +51,12 @@ jobs:
           - ${{ github.workspace }}/extra-apps:/var/www/html/apps-shared
           - ${{ github.workspace }}/build-app:/var/www/html/build-app-shared
 
-      # database-pgsql:
-      #   image: ghcr.io/nextcloud/continuous-integration-postgres-14:latest
-      #   env:
-      #     POSTGRES_PASSWORD: postgres
-      #     POSTGRES_USER: postgres
-      #     POSTGRES_DB: nextcloud
+      database-pgsql:
+        image: ghcr.io/nextcloud/continuous-integration-postgres-14:latest
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: nextcloud
 
       database-mysql:
         image: ghcr.io/nextcloud/continuous-integration-mariadb-10.5:latest
@@ -135,15 +135,14 @@ jobs:
         working-directory: build-app
         env:
           APP_ID: integration_openproject
-          WORKING_DIRECTORY: ${{ github.workspace }}
         run: |
           if [[ ! -f publish/integration_openproject/appinfo/signature.json ]]; then
             echo "Signature file not found at publish/integration_openproject/appinfo/signature.json."
             exit 1
           fi
           certificate=$(jq '.certificate' "publish/integration_openproject/appinfo/signature.json")
-          # Convert sign.txt content to one line by removing newlines
           signature=$(tr -d '\n' < "publish/sign.txt")
+
           # Create apps.json with the required structure
           cat > apps.json <<EOF
           [
@@ -167,28 +166,27 @@ jobs:
             }
           ]
           EOF
-          sudo mv apps.json publish
-
-      # - name: Run custom server
-      #   run: |
-          # APPS_JSON_PATH=./apps.json \
-          #   ARCHIEVE_FILE_PATH=./build-app/publish/integration_openproject-${NEW_TAG}.tar.gz \
-          #   node integration_openproject/.github/scripts/restapi/server.js &
-
-      # - name: Setup Debug Session
-      #   uses: csexton/debugger-action@master
+          sudo mv apps.json publish/
 
       - name: Update integration_openproject app
         run: |
-          # Start a simple PHP server to serve the apps.json and the app archive inside the nextcloud container
+          # Serve apps.json and archive inside container
           docker exec nextcloud /bin/bash -c "cd build-app-shared && php -S localhost:8080 -t publish &"
-          # latest data didn't get fetched properly, so we need to clear the appstore cache
+
+          # Clear appstore cache (force fresh fetch)
           docker exec nextcloud /bin/bash -c "echo '' > /var/www/html/data/appdata_*/appstore/apps.json"
+          
+          # Disable share rate limit protection
           docker exec nextcloud /bin/bash -c "php occ config:system:set ratelimit.protection.enabled --value false --type bool"
+
+          # Configure Nextcloud to allow updates from our custom server and update the app
           docker exec nextcloud /bin/bash -c "php occ config:system:set appstoreurl --value 'http://localhost:8080'"
           docker exec nextcloud /bin/bash -c "php occ config:system:set allow_local_remote_servers --value true"
+          
+          # Update app
           docker exec nextcloud /bin/bash -c "php occ app:update --allow-unstable integration_openproject"
-          # verify if the app got updated to new version
+          
+          # Verify update
           if docker exec nextcloud /bin/bash -c "php occ app:list | grep -q 'integration_openproject.*$NEW_TAG'"; then
             echo "App updated successfully to version $NEW_TAG"
           else
@@ -197,9 +195,8 @@ jobs:
           fi
 
       - name: API Tests
+        working-directory: integration_openproject
         env:
           NEXTCLOUD_BASE_URL: http://localhost
         run: |
-          cd integration_openproject
           make api-test
-
