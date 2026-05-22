@@ -71,29 +71,24 @@ jobs:
         options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=3
 
     steps:
-      - name: Checkout
+      - name: Checkout integration_openproject app
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           path: integration_openproject
 
-      - name: Checkout
+      - name: Checkout activity app
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           repository: nextcloud/activity
           ref: ${{ matrix.nextcloudVersion }}
           path: activity
-          
-      - name: Setup NodeJS
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
-        with:
-          node-version: 20
       
-      - name: Setup PHP
-        uses: shivammathur/setup-php@7c071dfe9dc99bdf297fa79cb49ea005b9fcadbc
+      - name: Setup PHP ${{ format('{0}.{1}', matrix.phpVersionMajor,matrix.phpVersionMinor) }}
+        uses: shivammathur/setup-php@a4e22b60bbb9c1021113f2860347b0759f66fe5d
         with:
           php-version: ${{ format('{0}.{1}', matrix.phpVersionMajor,matrix.phpVersionMinor) }}
-          extensions: mbstring, intl, mysql, gd
-          ini-values: post_max_size=256M, max_execution_time=180
+          tools: composer, phpunit
+          extensions: intl, gd, sqlite3
       
       - name: Wait for Nextcloud server to be ready
         run: |
@@ -107,7 +102,7 @@ jobs:
             exit 1
           fi
 
-      - name: Clone and Install activity app
+      - name: Setup activity app
         run: |
           # fix permissions for folder extra-apps
           sudo chown $USER:$USER extra-apps
@@ -127,30 +122,14 @@ jobs:
           # fix permissions for build-app folder
           sudo chown -R $USER:$USER build-app
           cp -R integration_openproject build-app
-
-      # - name: Setup Debug Session
-      #   uses: csexton/debugger-action@master
-
-      - name: Build upgradable app inside container
-        run: |
+          # run the build script inside the nextcloud container
           docker exec nextcloud /bin/bash -c "\
             cd build-app-shared && \
-            APP_ID=integration_openproject \
-            WORKING_DIRECTORY=/var/www/html/build-app-shared \
+            INTEGRATION_OPENPROJECT_DIR=/var/www/html/build-app-shared \
             NEXTCLOUD_PATH=/var/www/html \
             source integration_openproject/.github/scripts/build-upgradable-app.sh"
           cd build-app/publish
-          # fix permissions for generated files
-          # chown -R $USER integration_openproject
           echo "NEW_TAG=$(cat integration_openproject_new_tag.txt)" >> $GITHUB_ENV
-
-      # - name: Create artifacts
-      #   id: upload
-      #   uses: actions/upload-artifact@v7
-      #   with:
-      #     name: integration_openproject-${{ env.NEW_TAG }}
-      #     path: ${{ github.workspace }}/build-app/publish/integration_openproject-${{ env.NEW_TAG }}.tar.gz
-      #     archive: false
 
       - name: Prepare apps.json file
         env:
@@ -164,9 +143,6 @@ jobs:
           certificate=$(jq '.certificate' "${WORKING_DIRECTORY}/build-app/publish/integration_openproject/appinfo/signature.json")
           # Convert sign.txt content to one line by removing newlines
           signature=$(tr -d '\n' < "${WORKING_DIRECTORY}/build-app/publish/sign.txt")
-
-          ## get artifact download URL
-          # ARTIFACT_URL=${{ steps.upload.outputs.artifact_url }}
 
           cat > apps.json <<EOF
           [
@@ -191,12 +167,6 @@ jobs:
           ]
           EOF
           sudo cp apps.json build-app/publish
-
-      # - name: Setup PHP’s built-in web server
-      #   run: |
-      #     mkdir -p webRoot
-      #     cp apps.json build-app/publish/integration_openproject-${NEW_TAG}.tar.gz webRoot/
-      #     php -S 0.0.0.0:3000 -t webRoot &
 
       # - name: Run custom server
       #   run: |
@@ -229,6 +199,5 @@ jobs:
           NEXTCLOUD_BASE_URL: http://localhost
         run: |
           cd integration_openproject
-          # Run API tests
           make api-test
 
