@@ -95,6 +95,7 @@ jobs:
             exit 1
           fi
 
+      # activity app cannot be installed using occ command
       - name: Setup activity app
         run: |
           # fix permissions for folder extra-apps
@@ -129,11 +130,11 @@ jobs:
         env:
           APP_ID: integration_openproject
         run: |
-          if [[ ! -f publish/integration_openproject/appinfo/signature.json ]]; then
-            echo "Signature file not found at publish/integration_openproject/appinfo/signature.json."
+          if [[ ! -f publish/${APP_ID}/appinfo/signature.json ]]; then
+            echo "Signature file not found at publish/${APP_ID}/appinfo/signature.json."
             exit 1
           fi
-          certificate=$(jq '.certificate' "publish/integration_openproject/appinfo/signature.json")
+          certificate=$(jq '.certificate' "publish/${APP_ID}/appinfo/signature.json")
           signature=$(tr -d '\n' < "publish/sign.txt")
 
           # Create apps.json with the required structure
@@ -145,7 +146,7 @@ jobs:
                 {
                   "version": "$NEW_TAG",
                   "minIntSize": 32,
-                  "download": "http://localhost:8080/integration_openproject-${NEW_TAG}.tar.gz",
+                  "download": "http://localhost:8080/${APP_ID}-${NEW_TAG}.tar.gz",
                   "licenses": [
                     "agpl"
                   ],
@@ -163,7 +164,7 @@ jobs:
 
       - name: Update integration_openproject app
         run: |
-          # Serve apps.json and archive inside container
+          # Start PHP server in Nextcloud container to serve files from publish directory
           docker exec nextcloud /bin/bash -c "cd build-app-shared && php -S localhost:8080 -t publish &"
 
           # Clear appstore cache (force fresh fetch)
