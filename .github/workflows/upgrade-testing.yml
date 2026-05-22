@@ -132,18 +132,19 @@ jobs:
           echo "NEW_TAG=$(cat integration_openproject_new_tag.txt)" >> $GITHUB_ENV
 
       - name: Prepare apps.json file
+        working-directory: build-app
         env:
           APP_ID: integration_openproject
           WORKING_DIRECTORY: ${{ github.workspace }}
         run: |
-          if [[ ! -f ${WORKING_DIRECTORY}/build-app/publish/integration_openproject/appinfo/signature.json ]]; then
-            echo "Signature file not found at ${WORKING_DIRECTORY}/build-app/publish/integration_openproject/appinfo/signature.json."
+          if [[ ! -f publish/integration_openproject/appinfo/signature.json ]]; then
+            echo "Signature file not found at publish/integration_openproject/appinfo/signature.json."
             exit 1
           fi
-          certificate=$(jq '.certificate' "${WORKING_DIRECTORY}/build-app/publish/integration_openproject/appinfo/signature.json")
+          certificate=$(jq '.certificate' "publish/integration_openproject/appinfo/signature.json")
           # Convert sign.txt content to one line by removing newlines
-          signature=$(tr -d '\n' < "${WORKING_DIRECTORY}/build-app/publish/sign.txt")
-
+          signature=$(tr -d '\n' < "publish/sign.txt")
+          # Create apps.json with the required structure
           cat > apps.json <<EOF
           [
             {
@@ -166,7 +167,7 @@ jobs:
             }
           ]
           EOF
-          sudo cp apps.json build-app/publish
+          sudo mv apps.json publish
 
       # - name: Run custom server
       #   run: |
@@ -179,6 +180,7 @@ jobs:
 
       - name: Update integration_openproject app
         run: |
+          # Start a simple PHP server to serve the apps.json and the app archive inside the nextcloud container
           docker exec nextcloud /bin/bash -c "cd build-app-shared && php -S localhost:8080 -t publish &"
           # latest data didn't get fetched properly, so we need to clear the appstore cache
           docker exec nextcloud /bin/bash -c "echo '' > /var/www/html/data/appdata_*/appstore/apps.json"
