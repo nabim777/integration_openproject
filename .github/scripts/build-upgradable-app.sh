@@ -10,6 +10,7 @@
 # 5. Archive the app into a tar.gz file.
 # 6. Sign the archive using openssl dgst command.
 # Note: Before running this script, ensure that the nextcloud instance is running and integration_openproject apps need to be build.
+
 # Required environment variables:
 # 1. NEXTCLOUD_PATH (Absolute path to nextcloud where occ command is available, e.g. /var/www/html/build-app-shared)
 # 2. INTEGRATION_OPENPROJECT_DIR (Absolute path to the directory containing the integration_openproject repository, e.g. /home/user)
@@ -35,7 +36,7 @@ if [[ -z "$NEXTCLOUD_PATH" ]] || [[ -z "$INTEGRATION_OPENPROJECT_DIR" ]]; then
 fi
 
 APP_ID=integration_openproject
-cd $INTEGRATION_OPENPROJECT_DIR
+cd "$INTEGRATION_OPENPROJECT_DIR"
 
 if [[ ! -d "$INTEGRATION_OPENPROJECT_DIR/$APP_ID" ]]; then
   log_error "$APP_ID directory not found on path $INTEGRATION_OPENPROJECT_DIR"
@@ -94,7 +95,7 @@ IFS=. read -r a b c <<< "$current_version"
 NEW_TAG="$((a+1)).$b.$c"
 
 # Save the new tag to a file for later use in the workflow
-echo "$NEW_TAG" >> integration_openproject_new_tag.txt
+echo "$NEW_TAG" > integration_openproject_new_tag.txt
 
 # update version in info.xml
 sed -i "s|<version>.*</version>|<version>$NEW_TAG</version>|" "integration_openproject/appinfo/info.xml" 
@@ -104,7 +105,7 @@ sed -i "s|<version>.*</version>|<version>$NEW_TAG</version>|" "integration_openp
 #####################
 # https://nextcloudappstore.readthedocs.io/en/latest/developer.html#obtaining-a-certificate
 log_info "Generating app.key and app.crt..."
-sudo openssl req -x509 -newkey rsa:4096 -sha256 -nodes \
+openssl req -x509 -newkey rsa:4096 -sha256 -nodes \
   -keyout app.key \
   -out app.crt \
   -days 3650 \
@@ -155,7 +156,7 @@ log_success "Archived the app into $APP_ID-$NEW_TAG.tar.gz."
 # Check if openssl exists, otherwise install it
 if ! command -v openssl >/dev/null 2>&1; then
     echo "OpenSSL not found. Installing..."
-    sudo apt update && sudo apt install -y openssl || {
+    apt update && apt install -y openssl || {
         echo "Failed to install OpenSSL."
         exit 1
     }
@@ -163,7 +164,7 @@ fi
 
 # Sign the archive using openssl dgst command
 log_info "Signing the archive using openssl dgst command..."
-sudo openssl dgst -sha512 -sign app.key $APP_ID-$NEW_TAG.tar.gz \
+openssl dgst -sha512 -sign app.key $APP_ID-$NEW_TAG.tar.gz \
   | openssl base64 \
   | tee ${INTEGRATION_OPENPROJECT_DIR}/publish/sign.txt
 
