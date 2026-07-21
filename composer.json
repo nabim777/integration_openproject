@@ -6,17 +6,17 @@
 		"nextcloud/coding-standard": "^1.0",
 		"behat/behat": "^3.29.0",
 		"helmich/phpunit-json-assert": "^3.5.4",
-		"vimeo/psalm": "^6.15.0",
 		"guzzlehttp/guzzle": "^7.10.0",
 		"behat/gherkin": "v4.16.1",
-		"php-mock/php-mock-phpunit": "^2.14.0"
+		"php-mock/php-mock-phpunit": "^2.14.0",
+		"dmarynicz/behat-parallel-extension": "^1.2"
 	},
 	"scripts": {
 		"cs:fix": "php-cs-fixer fix",
 		"cs:check": "php-cs-fixer fix --dry-run --diff",
 		"psalm": "psalm",
 		"test:unit": "phpunit",
-		"test:api": "behat -c tests/acceptance/config/behat.yml"
+		"test:api": "behat -c tests/acceptance/config/behat.yml --parallel 2"
 	},
 	"config": {
 		"allow-plugins": {

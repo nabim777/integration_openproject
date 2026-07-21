@@ -194,17 +194,25 @@ class FeatureContext implements Context {
 	 * @Given user :user has been created
 	 */
 	public function userHasBeenCreated(string $user, ?string $displayName = null):void {
-		$userAttributes['userid'] = $user;
+		$workerIndex = getenv('BEHAT_WORKER_INDEX');
+		// If running in parallel workers, append a worker suffix to make userids unique
+		if ($workerIndex !== false && $workerIndex !== '') {
+			$actualUser = $user . '_w' . $workerIndex;
+		} else {
+			$actualUser = $user;
+		}
+		$userAttributes['userid'] = $actualUser;
 		$userAttributes['password'] = $this->getRegularUserPassword();
 		if ($displayName !== null) {
 			$userAttributes['displayName'] = $displayName;
 		}
-		$this->createUserWithRetry($user, $userAttributes);
+		$this->createUserWithRetry($actualUser, $userAttributes);
 		$this->theHTTPStatusCodeShouldBe(200);
 		$userid = \strtolower($user);
+		// store mapping from logical username to the actual created userid
 		$this->createdUsers[$userid] = $userAttributes;
 		$this->response = $this->makeDavRequest(
-			$user,
+			$actualUser,
 			$this->regularUserPassword,
 			"DELETE",
 			"welcome.txt"

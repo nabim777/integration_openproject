@@ -9,6 +9,8 @@ occ security:certificates:import /etc/ssl/certs/ca-certificates.crt
 # setup user_oidc app
 occ config:app:set --value=1 user_oidc store_login_token
 occ config:system:set user_oidc --type boolean --value="true" oidc_provider_bearer_validation
+occ config:system:set auth.bruteforce.protection.enabled --value=false --type=boolean
+
 occ user_oidc:provider:delete Keycloak
 occ user_oidc:provider Keycloak \
     -c 'nextcloud' \
